@@ -11,5 +11,7 @@
 !/neural-narrator.worker.js
 !/published-catalog.json
 !/published-assets.json
+!/published-content/
+!/published-media/
 !/icons/
 !/vendor/
