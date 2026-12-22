@@ -1,11 +1,11 @@
 const APP_CACHE_PREFIX = `storyshelf-offline:${self.registration.scope}:`;
-const CACHE_NAME = `${APP_CACHE_PREFIX}v1`;
+const CACHE_NAME = `${APP_CACHE_PREFIX}v2`;
 const DOWNLOAD_CACHE_NAME = "storyshelf-reader-downloads-v1";
 const scopePath = new URL(self.registration.scope).pathname;
 const APP_SHELL = [
   "./reader.html",
   "./styles.css?v=ownerAccess1",
-  "./app.js?v=ownerAccess1",
+  "./app.js?v=manualMusic1",
   "./neural-narrator.worker.js?v=crashSafe2",
   "./vendor/kokoro.web.js?v=crashSafe2",
   "./manifest.webmanifest",

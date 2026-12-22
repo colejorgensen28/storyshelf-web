@@ -129,7 +129,6 @@
       collectorPaper: true,
       fontSize: 19,
       zoom: 1,
-      ambientMusic: true,
       narratorStrategy: "default",
       narratorEngine: "system",
       neuralVoice: "",
@@ -156,6 +155,7 @@
   let view = { name: "books" };
   const viewHistory = [];
   let reader = { bookId: "", chapterIndex: 0, pageIndex: 0 };
+  let musicRequested = false;
   let audioEngine = null;
   let narrationSession = 0;
   let narrationActive = false;
@@ -771,6 +771,7 @@
     stopNarration();
     view = next;
     if (next.name !== "reader") {
+      musicRequested = false;
       stopMusic();
     }
     render();
@@ -1361,7 +1362,6 @@
           <h3>Appearance</h3>
           ${renderSwitch("Dark Mode", "theme", state.settings.theme === "dark", "theme-toggle")}
           ${renderSwitch("Collector Paper", "collectorPaper", state.settings.collectorPaper, "paper-toggle")}
-          ${renderSwitch("Adaptive Music", "ambientMusic", state.settings.ambientMusic, "music-toggle")}
           <div class="field">
             <label for="font-size">Font Size: ${state.settings.fontSize}px</label>
             <input id="font-size" data-setting="fontSize" type="range" min="15" max="28" value="${state.settings.fontSize}">
@@ -1700,7 +1700,7 @@
         <div class="reader-tools">
           <button class="toolbar-button" data-reader-action="bookmark">Bookmark</button>
           <button class="toolbar-button" data-reader-action="narrate">${isNarrating() ? "Stop Voice" : "Narrate"}</button>
-          <button class="toolbar-button" data-reader-action="music">${state.settings.ambientMusic ? "Stop Music" : "Music"}</button>
+          <button class="toolbar-button" data-reader-action="music">${musicRequested ? "Stop Music" : "Play Music"}</button>
           <button class="icon-button" data-reader-action="font-down" title="Smaller text">A-</button>
           <button class="icon-button" data-reader-action="font-up" title="Larger text">A+</button>
           <button class="icon-button" data-reader-action="mode" title="Flip or scroll">${state.settings.readingMode === "flip" ? "S" : "F"}</button>
@@ -1730,7 +1730,7 @@
     app.querySelectorAll("[data-reader-action]").forEach((button) => {
       button.addEventListener("click", () => handleReaderAction(button.dataset.readerAction, button));
     });
-    if (state.settings.ambientMusic) {
+    if (musicRequested) {
       startMusic(page);
     }
   }
@@ -1831,14 +1831,8 @@
       renderReader();
     }
     if (action === "music") {
-      if (state.settings.ambientMusic || audioEngine) {
-        state.settings.ambientMusic = false;
-        stopMusic();
-      } else {
-        state.settings.ambientMusic = true;
-        startMusic(chapter.pages[reader.pageIndex]);
-      }
-      saveState();
+      musicRequested = !musicRequested;
+      if (!musicRequested) stopMusic();
       renderReader();
     }
   }
@@ -2594,24 +2588,32 @@
   }
 
   function startMusic(musicInput) {
+    if (!musicRequested) return;
     const music = resolveMusicPayload(musicInput);
-    if (!state.settings.ambientMusic || audioEngine?.name === music.name) return;
-    if (music.type === "loading") return;
+    if (music.type === "loading") {
+      stopMusic();
+      return;
+    }
+    if (audioEngine?.name === music.name && audioEngine.type === music.type && audioEngine.src === music.src) return;
     stopMusic();
     if (music.type === "track" && music.src) {
       const audio = new Audio(music.src);
       audio.loop = true;
       audio.volume = 0.55;
-      audio.play().catch((error) => {
-        console.warn("Custom music could not start automatically.", error);
-      });
-      audioEngine = { name: music.name, type: "track", audio };
+      const engine = { name: music.name, type: "track", src: music.src, audio };
+      audioEngine = engine;
+      audio.play().catch((error) => handleMusicPlaybackError(engine, error));
       return;
     }
 
     const preset = musicPresets[music.name] || musicPresets["Rain Noir"];
     const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
+    if (!AudioContext) {
+      musicRequested = false;
+      showToast("Music playback is unavailable on this device.");
+      renderReader();
+      return;
+    }
     const context = new AudioContext();
     const master = context.createGain();
     master.gain.value = preset.gain;
@@ -2633,7 +2635,18 @@
     oscA.start();
     oscB.start();
     lfo.start();
-    audioEngine = { name: music.name, type: "preset", context, nodes: [oscA, oscB, lfo] };
+    const engine = { name: music.name, type: "preset", src: music.src, context, nodes: [oscA, oscB, lfo] };
+    audioEngine = engine;
+    context.resume().catch((error) => handleMusicPlaybackError(engine, error));
+  }
+
+  function handleMusicPlaybackError(engine, error) {
+    if (audioEngine !== engine) return;
+    console.warn("Music playback failed.", error);
+    musicRequested = false;
+    stopMusic();
+    if (view.name === "reader") renderReader();
+    showToast("Music could not play. Press Play Music to try again.");
   }
 
   function stopMusic() {
@@ -4244,6 +4257,15 @@
       if (event.persisted) location.reload();
     });
   }
+
+  window.addEventListener("pagehide", () => {
+    musicRequested = false;
+    stopMusic();
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && view.name === "reader") renderReader();
+  });
 
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
